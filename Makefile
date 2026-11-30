@@ -63,7 +63,7 @@ MTKERNEL_COMMON_C_SRCS := \
 MTKERNEL_ASM_SRCS := \
 	$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/startup.S \
 	$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/dispatch.S
-MTKERNEL_APP_SRC ?= $(MTKERNEL_DIR)/kernel/usermain/usermain0_arty_a7.c
+MTKERNEL_APP_SRC ?= $(MTKERNEL_DIR)/kernel/usermain/usermain0.c
 MTKERNEL_CFLAGS := -Os -std=gnu17 -march=rv32im_zicsr -mabi=ilp32 \
 	-ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
 	-nostdlib -mno-relax
@@ -90,7 +90,7 @@ prog:
 ifeq ($(strip $(IS_RV64)),1)
 baremetal-prog:
 	mkdir -p build
-	$(GCC) -Os -march=rv64im -mabi=lp64 -nostartfiles -Iapp -Tapp/link.ld -o build/main.elf app/crt0.s app/*.c *.c
+	$(GCC) -Os -march=rv64im -mabi=lp64 -nostartfiles -Iapp -Tapp/baremetal_link.ld -o build/main.elf app/crt0.s app/*.c *.c
 	make initf
 
 INITF_DMEM_HEX_FMT := 1/8 "%016x\n"
@@ -99,7 +99,7 @@ INITF_HEX_SUFFIX := .64.hex
 else
 baremetal-prog:
 	mkdir -p build
-	$(GCC) -Os -march=rv32im -mabi=ilp32 -nostartfiles -Iapp -Tapp/link.ld -o build/main.elf app/crt0.s app/*.c *.c
+	$(GCC) -Os -march=rv32im -mabi=ilp32 -nostartfiles -Iapp -Tapp/baremetal_link.ld -o build/main.elf app/crt0.s app/*.c *.c
 	make initf
 
 INITF_DMEM_HEX_FMT := 1/4 "%08x\n"

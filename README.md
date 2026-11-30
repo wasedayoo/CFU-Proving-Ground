@@ -112,7 +112,7 @@ The default micro T-Kernel application toggles LD4, LD5, and LD6 independently.
 ## Memory Map
 The default memory map is shown below.
 The sizes of instruction memory and data memory can be changed in `config.vh`.
-If you change the size of the data memory, please appropriately modify the LENGTH of dmem in `app/link.ld`.
+If you change the size of the data memory, please appropriately modify the LENGTH of dmem in `app/baremetal_link.ld`.
 
 | addr   |  description                     |
 | -----------| -----------------------------|
@@ -145,9 +145,9 @@ For example, if you want to use 64KiB of DMEM (Data Memory), you would set: `` `
 ```
 
 ### Software Side
-The compiler is unaware of the amount of memory the hardware provides. The user must specify this configuration using the linker script (`app/link.ld`).
+The compiler is unaware of the amount of memory the hardware provides. The user must specify this configuration using the linker script (`app/baremetal_link.ld`).
 
-Specifically, you need to change the `LENGTH` value in the `MEMORY` section of `app/link.ld`.
+Specifically, you need to change the `LENGTH` value in the `MEMORY` section of `app/baremetal_link.ld`.
 
 For example, if the hardware has 64KiB of DMEM, you would set the `LENGTH` to `0x00010000` (which is 65,536, or 64 * 1024): `dmem : ORIGIN = 0x10000000, LENGTH = 0x00010000`
 ```

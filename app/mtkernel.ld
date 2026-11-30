@@ -3,8 +3,8 @@ ENTRY(_start)
 
 MEMORY
 {
-    imem (rx) : ORIGIN = 0x00000000, LENGTH = 0x00020000
-    dmem (rw) : ORIGIN = 0x10000000, LENGTH = 0x00010000
+    imem (rx) : ORIGIN = 0x00000000, LENGTH = 0x00008000
+    dmem (rw) : ORIGIN = 0x10000000, LENGTH = 0x00008000
 }
 
 SECTIONS
