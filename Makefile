@@ -71,7 +71,7 @@ MTKERNEL_CPPFLAGS := -D_IOTE_RISCV_ -DCFU_MTKERNEL \
 	-Iapp \
 	-I$(MTKERNEL_DIR)/include -I$(MTKERNEL_DIR)/config \
 	-I$(MTKERNEL_DIR)/kernel/knlinc -I$(MTKERNEL_DIR)/kernel/sysdepend
-MTKERNEL_LDFLAGS := -Wl,--gc-sections -Wl,--build-id=none -Tapp/mtkernel.ld
+MTKERNEL_LDFLAGS := -Wl,--gc-sections -Wl,--build-id=none -Tapp/mtkernel_link.ld
 MTKERNEL_CLK_FREQ_MHZ := $(shell awk '/CLK_FREQ_MHZ/ {print $$3; exit}' config.vh)
 MTKERNEL_FPGA_TIMER_HZ := $(shell expr $(MTKERNEL_CLK_FREQ_MHZ) \* 1000000)
 MTKERNEL_FPGA_DEFS := \
@@ -161,16 +161,6 @@ bit:
 	@if [ -f vivado/main.runs/impl_i/main.ltx ]; then \
 		cp -f vivado/main.runs/impl_i/main.ltx build/.; \
 	fi
-
-MTKERNEL_ARTY_BITS := $(addprefix build/main,$(addsuffix .bit,1 2 3 4 5 6 7 8 9))
-
-.PHONY: arty-bits
-arty-bits: $(MTKERNEL_ARTY_BITS)
-
-build/main%.bit: $(MTKERNEL_DIR)/kernel/usermain/usermain%_arty_a7.c
-	$(MAKE) prog MTKERNEL_APP_SRC=$<
-	$(MAKE) bit
-	cp build/main.bit $@
 
 conf:
 	@if [ ! -f build/main.bit ]; then \

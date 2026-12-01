@@ -7,11 +7,6 @@
 
 module main (
     input  wire clk_i,
-`ifdef ARTY_A7
-    input  wire rxd_i,
-    output wire txd_o,
-    output wire [2:0] led_o,
-`endif
     output wire st7789_SDA,
     output wire st7789_SCL,
     output wire st7789_DC,
@@ -44,27 +39,18 @@ module main (
     localparam [2:0] RDATA_DMEM  = 3'd0;
     localparam [2:0] RDATA_PERF  = 3'd1;
     localparam [2:0] RDATA_TIMER = 3'd2;
-    localparam [2:0] RDATA_UART  = 3'd3;
-    localparam [2:0] RDATA_LED   = 3'd4;
 
     wire timer_addr_hit = (dbus_addr == 32'h6000bff8) ||
                           (dbus_addr == 32'h6000bffc) ||
                           (dbus_addr == 32'h60004000) ||
                           (dbus_addr == 32'h60004004);
-    wire uart_addr_hit = (dbus_addr == 32'h80000000) ||
-                         (dbus_addr == 32'h80000004);
-    wire led_addr_hit = (dbus_addr == 32'h80000008) ||
-                        (dbus_addr == 32'h8000000c);
+
     reg [2:0] rdata_sel = RDATA_DMEM;
     always @(posedge clk) begin
-        rdata_sel <= led_addr_hit   ? RDATA_LED :
-                     uart_addr_hit  ? RDATA_UART :
-                     timer_addr_hit ? RDATA_TIMER :
+        rdata_sel <= timer_addr_hit ? RDATA_TIMER :
                      dbus_addr[30]  ? RDATA_PERF : RDATA_DMEM;
     end
-    assign dbus_rdata = (rdata_sel == RDATA_LED)   ? led_rdata :
-                        (rdata_sel == RDATA_UART)  ? uart_rdata :
-                        (rdata_sel == RDATA_TIMER) ? timer_rdata :
+    assign dbus_rdata = (rdata_sel == RDATA_TIMER) ? timer_rdata :
                         (rdata_sel == RDATA_PERF)  ? {(`XLEN / 32){perf_rdata}} :
                                                     dmem_rdata;
 
@@ -120,45 +106,6 @@ module main (
         .irq_o   (timer_irq)
     );
 
-    /* UART MMIO */
-    wire uart_we = dbus_we && (dbus_addr == 32'h80000000) && dbus_wstrb[0];
-    wire uart_ready;
-    wire uart_txd;
-    wire [`XLEN-1:0] uart_rdata = {{(`XLEN-1){1'b0}}, uart_ready};
-`ifdef SYNTHESIS
-    localparam integer UART_CLOCK_HZ = `CLK_FREQ_MHZ * 1000000;
-`else
-    localparam integer UART_CLOCK_HZ = 1000000;
-`endif
-    uart_tx #(
-        .CLOCK_HZ (UART_CLOCK_HZ),
-        .BAUD_RATE (`BAUD_RATE)
-    ) console_uart (
-        .clk_i   (clk),
-        .rst_i   (rst),
-        .we_i    (uart_we),
-        .data_i  (dbus_wdata[7:0]),
-        .ready_o (uart_ready),
-        .txd_o   (uart_txd)
-    );
-
-    /* LED MMIO */
-    wire led_toggle_we = dbus_we && (dbus_addr == 32'h80000008) && dbus_wstrb[0];
-    reg [2:0] led_state;
-    wire [`XLEN-1:0] led_rdata = {{(`XLEN-3){1'b0}}, led_state};
-    always @(posedge clk) begin
-        if (rst) begin
-            led_state <= 3'b000;
-        end else if (led_toggle_we) begin
-            led_state <= led_state ^ dbus_wdata[2:0];
-        end
-    end
-
-`ifdef ARTY_A7
-    assign txd_o = uart_txd;
-    assign led_o = led_state;
-    wire unused_rxd = rxd_i;
-`endif
 
     wire        vmem_we    = dbus_we & dbus_addr[29] & !timer_addr_hit;
     wire [15:0] vmem_addr  = dbus_addr[15:0];

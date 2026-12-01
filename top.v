@@ -58,6 +58,32 @@ module top;
     end
 
 //==============================================================================
+// Trace Dump
+//------------------------------------------------------------------------------
+/*
+    integer i, j, fp;
+    initial begin
+        fp=$fopen("trace.txt","w");
+        if(fp == 0)begin
+            $display("File_Open_Error_!!!!!");
+            $finish();
+        end
+    end
+    always @(posedge clk) if (minstret < 32'h10000)begin
+        if (!m0.rst && !cpu_sim_fini && !m0.cpu.stall && m0.cpu.MaWb_v && !m0.cpu.stall_i) begin
+            $fwrite(fp, "%08d %08x %08x\n", minstret, m0.cpu.MaWb_pc, m0.cpu.MaWb_ir);
+            for(i=0;i<4;i=i+1) begin
+                for(j=0;j<8;j=j+1) begin
+                    $fwrite(fp, "%08x",m0.cpu.xreg.ram[i*8+j]);
+                    if(j==7)    $fwrite(fp, "\n");
+                    else        $fwrite(fp, " ");
+                end
+            end
+        end
+    end
+*/
+
+//==============================================================================
 // Debug Dump
 //------------------------------------------------------------------------------
 /*

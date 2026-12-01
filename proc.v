@@ -62,6 +62,7 @@ module cpu (
     reg [                2:0] IdEx_csr_ctrl;
     reg                       IdEx_is_mret;
     reg                       IdEx_is_ecall;
+    reg                       IdEx_illegal;
     reg                       IdEx_rs1_fwd_Ma_to_Ex;
     reg                       IdEx_rs2_fwd_Ma_to_Ex;
     reg [          `XLEN-1:0] IdEx_src1;
@@ -93,6 +94,7 @@ module cpu (
     reg                       ExMa_is_mret;
     reg [          `XLEN-1:0] ExMa_mret_pc;
     reg                       ExMa_is_ecall;
+    reg                       ExMa_illegal;
     reg                       ExMa_j_b_insn;  // jump or branch insn
     reg                       ExMa_mul_stall;
     reg                       ExMa_div_stall;
@@ -114,7 +116,7 @@ module cpu (
 
     wire Ma_br_tkn = (ExMa_v && ExMa_br_tkn);
     wire Ma_mret   = (ExMa_v && ExMa_is_mret);
-    wire Ma_trap   = (ExMa_v && ExMa_is_ecall);
+    wire Ma_trap   = (ExMa_v && (ExMa_is_ecall || ExMa_illegal));
     wire [`XLEN-1:0] Ma_retire_next_pc =
         ExMa_br_tkn ? ExMa_br_tkn_pc : ExMa_pc + 4;
     wire Ma_timer_irq = ExMa_v && timer_irq_i && csr_timer_irq_enabled &&
@@ -232,6 +234,7 @@ module cpu (
     wire [                2:0] Id_csr_ctrl;
     wire                       Id_is_mret;
     wire                       Id_is_ecall;
+    wire                       Id_illegal;
     decoder decoder (
         .ir_i       (IfId_ir),       // input  wire                 [31:0]
         .src2_ctrl_o(Id_src2_ctrl),  // output wire [`SRC2_CTRL_WIDTH-1:0]
@@ -243,7 +246,8 @@ module cpu (
         .cfu_ctrl_o (Id_cfu_ctrl),   // output wire  [`CFU_CTRL_WIDTH-1:0]
         .csr_ctrl_o (Id_csr_ctrl),   // output wire                 [2:0]
         .is_mret_o  (Id_is_mret),    // output wire
-        .is_ecall_o (Id_is_ecall)    // output wire
+        .is_ecall_o (Id_is_ecall),   // output wire
+        .illegal_o  (Id_illegal)     // output wire
     );
 
     // immediate value generator
@@ -305,6 +309,7 @@ module cpu (
             IdEx_csr_ctrl         <= Id_csr_ctrl;
             IdEx_is_mret          <= Id_is_mret;
             IdEx_is_ecall         <= Id_is_ecall;
+            IdEx_illegal          <= Id_illegal;
             IdEx_rs1_fwd_Ma_to_Ex <= Id_rs1_fwd_Ma_to_Ex;
             IdEx_rs2_fwd_Ma_to_Ex <= Id_rs2_fwd_Ma_to_Ex;
             IdEx_src1             <= Id_src1;
@@ -319,7 +324,7 @@ module cpu (
 //------------------------------------------------------------------------------
 // EX: Execution
 //------------------------------------------------------------------------------
-    wire Ex_valid = Ex_v && !ExMa_stall;
+    wire Ex_valid = Ex_v && !ExMa_stall && !IdEx_illegal;
 
     ///// data forwarding
     wire [`XLEN-1:0] Ex_src1 = (IdEx_rs1_fwd_Ma_to_Ex) ? ExMa_rslt : IdEx_src1;
@@ -361,7 +366,7 @@ module cpu (
         .trap_pc_i(Ma_timer_irq ? Ma_retire_next_pc : ExMa_pc),
         .trap_cause_i(Ma_timer_irq ?
             {1'b1, {(`XLEN-4){1'b0}}, 3'd7} :
-            {{(`XLEN-4){1'b0}}, 4'd11})
+            {{(`XLEN-4){1'b0}}, (ExMa_illegal ? 4'd2 : 4'd11)})
     );
 
     ///// arithmetic logic unit
@@ -487,7 +492,8 @@ module cpu (
             ExMa_is_mret       <= IdEx_is_mret && Ex_valid;
             ExMa_mret_pc       <= Ex_mret_pc;
             ExMa_is_ecall      <= IdEx_is_ecall && Ex_valid;
-            ExMa_j_b_insn      <= IdEx_bru_ctrl[0] & Ex_v;
+            ExMa_illegal       <= IdEx_illegal;
+            ExMa_j_b_insn      <= IdEx_bru_ctrl[0] & Ex_valid;
         end
     end
 
@@ -1073,7 +1079,8 @@ module decoder (
     output wire [ `CFU_CTRL_WIDTH-1:0] cfu_ctrl_o,
     output wire [                 2:0] csr_ctrl_o,
     output wire                        is_mret_o,
-    output wire                        is_ecall_o
+    output wire                        is_ecall_o,
+    output wire                        illegal_o
 );
 
     wire [31:0] ir = ir_i;
@@ -1083,7 +1090,7 @@ module decoder (
     wire [ 6:0] f7 = ir[31:25];
     assign cfu_ctrl_o = (op == 5'b00010) ? {f7, f3, 1'b1} : 0;
 
-    wire is_csr = (opcode == 7'b1110011) && (f3 != 3'b000);
+    wire is_csr = (opcode == 7'b1110011) && (f3 != 3'b000) && (f3 != 3'b100);
     assign csr_ctrl_o = is_csr ? f3 : 3'b000;
     assign is_mret_o = (ir == 32'h30200073);
     assign is_ecall_o = (ir == 32'h00000073);
@@ -1110,6 +1117,31 @@ module decoder (
     wire lsu_c5 = (op == 0 && f3 == 2) || (op == 8 && f3 == 2) || (op == 0 && `PROC_IS_RV64 && f3 == 6);  // WORD
     wire lsu_c6 = `PROC_IS_RV64 && ((op == 0 && f3 == 3) || (op == 8 && f3 == 3));  // DOUBLEWORD
     assign lsu_ctrl_o = {lsu_c6, lsu_c5, lsu_c4, lsu_c3, lsu_c2, lsu_c1, lsu_c0};
+
+    wire implemeted_csr = ir[31:20] == 12'h300 || ir[31:20] == 12'h304 || ir[31:20] == 12'h305 ||
+                     ir[31:20] == 12'h341 || ir[31:20] == 12'h342;
+    wire is_wfi = (ir == 32'h10500073); // WFI completes as a NOP.
+    wire shift_imm_ok = (f7[6:1] == 0 || (f3 == 5 && f7[6:1] == 6'b010000)) &&
+                        (`PROC_IS_RV64 || !f7[0]);
+    reg legal;
+    always @(*) begin
+        case (opcode) //check opcode
+            7'h37, 7'h17, 7'h6f, 7'h0b: legal = 1'b1; // LUI, AUIPC, JAL, CUSTOM-0
+            7'h67: legal = (f3 == 0);                 // JALR
+            7'h63: legal = (f3 != 2 && f3 != 3);      // BRANCH
+            7'h03, 7'h23: legal = lsu_c3 || lsu_c4 || lsu_c5 || lsu_c6;
+            7'h13: legal = (f3 != 1 && f3 != 5) || shift_imm_ok;
+            7'h33: legal = (f7 == 0 || f7 == 1) || (f7 == 7'h20 && (f3 == 0 || f3 == 5));
+            7'h1b: legal = `PROC_IS_RV64 && ((f3 == 0) ||
+                           ((f3 == 1 || f3 == 5) && shift_imm_ok && !f7[0]));
+            7'h3b: legal = `PROC_IS_RV64 && ((f7 == 0 && (f3 == 0 || f3 == 1 || f3 == 5)) ||
+                           (f7 == 7'h20 && (f3 == 0 || f3 == 5)) ||
+                           (f7 == 1 && (f3 == 0 || f3 >= 4)));
+            7'h73: legal = (is_csr && implemeted_csr) || is_ecall_o || is_mret_o || is_wfi;
+            default: legal = 1'b0;
+        endcase
+    end
+    assign illegal_o = !legal;
 
     wire mul_c0_base = (op == 12) && (f7 == 1) &&
                        (f3 == 0 || f3 == 1 || f3 == 2 || f3 == 3);  // IS_MUL
@@ -1192,6 +1224,8 @@ module csr_file (
     localparam [11:0] CSR_MEPC    = 12'h341;
     localparam [11:0] CSR_MCAUSE  = 12'h342;
 
+    localparam [1:0] PRIV_M = 2'b11;
+    reg [1:0] current_priv;
     reg [`XLEN-1:0] mstatus;
     reg [`XLEN-1:0] mie;
     reg [`XLEN-1:0] mtvec;
@@ -1215,7 +1249,8 @@ module csr_file (
 
     always @(posedge clk_i) begin
         if (rst_i) begin
-            mstatus <= {`XLEN{1'b0}};
+            current_priv <= PRIV_M;
+            mstatus <= {{(`XLEN-13){1'b0}}, PRIV_M, 11'b0};
             mie     <= {`XLEN{1'b0}};
             mtvec   <= {`XLEN{1'b0}};
             mepc    <= {`XLEN{1'b0}};
@@ -1225,14 +1260,21 @@ module csr_file (
             mcause         <= trap_cause_i;
             mstatus[7]     <= mstatus[3];
             mstatus[3]     <= 1'b0;
-            mstatus[12:11] <= 2'b11;
+            mstatus[12:11] <= current_priv;
+            current_priv   <= PRIV_M;
         end else if (mret_i) begin
             mstatus[3]     <= mstatus[7];
             mstatus[7]     <= 1'b1;
-            mstatus[12:11] <= 2'b11;
+            current_priv   <= mstatus[12:11];
+            mstatus[12:11] <= PRIV_M;
         end else if (we_i) begin
             case (waddr_i)
-                CSR_MSTATUS: mstatus <= wdata_i;
+                CSR_MSTATUS: begin
+                    mstatus[`XLEN-1:13] <= wdata_i[`XLEN-1:13];
+                    mstatus[10:0]       <= wdata_i[10:0];
+                    if (wdata_i[12:11] == PRIV_M)
+                        mstatus[12:11] <= wdata_i[12:11];
+                end
                 CSR_MIE:     mie     <= wdata_i;
                 CSR_MTVEC:   mtvec   <= {wdata_i[`XLEN-1:2], 2'b00};
                 CSR_MEPC:    mepc    <= {wdata_i[`XLEN-1:2], 2'b00};
