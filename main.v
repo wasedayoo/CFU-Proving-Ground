@@ -40,10 +40,10 @@ module main (
     localparam [2:0] RDATA_PERF  = 3'd1;
     localparam [2:0] RDATA_TIMER = 3'd2;
 
-    wire timer_addr_hit = (dbus_addr == 32'h6000bff8) ||
-                          (dbus_addr == 32'h6000bffc) ||
-                          (dbus_addr == 32'h60004000) ||
-                          (dbus_addr == 32'h60004004);
+    wire timer_addr_hit = (dbus_addr[31:0] == 32'h6000bff8) ||
+                          (dbus_addr[31:0] == 32'h6000bffc) ||
+                          (dbus_addr[31:0] == 32'h60004000) ||
+                          (dbus_addr[31:0] == 32'h60004004);
 
     reg [2:0] rdata_sel = RDATA_DMEM;
     always @(posedge clk) begin
@@ -90,8 +90,9 @@ module main (
         .rdata_o (dmem_rdata)   // output reg  [DATA_WIDTH-1:0]
     );
 
-    wire timer_re = !dbus_we && timer_addr_hit;
-    wire timer_we =  dbus_we && timer_addr_hit;
+    wire        timer_re   = !dbus_we && timer_addr_hit;
+    wire        timer_we   =  dbus_we && timer_addr_hit;
+    wire [15:0] timer_addr = dbus_addr[15:0];
     wire [`XLEN-1:0] timer_rdata;
     wire timer_irq;
     machine_timer timer (
@@ -99,7 +100,7 @@ module main (
         .rst_i   (rst),
         .re_i    (timer_re),
         .we_i    (timer_we),
-        .addr_i  (dbus_addr),
+        .addr_i  (timer_addr),
         .wdata_i (dbus_wdata),
         .wstrb_i (dbus_wstrb),
         .rdata_o (timer_rdata),
@@ -151,57 +152,77 @@ module machine_timer (
     input  wire                  rst_i,
     input  wire                  re_i,
     input  wire                  we_i,
-    input  wire [`XLEN-1:0]      addr_i,
+    input  wire [15:0]           addr_i,
     input  wire [`XLEN-1:0]      wdata_i,
     input  wire [`XBYTES-1:0]    wstrb_i,
-    output wire [`XLEN-1:0]      rdata_o,
-    output wire                  irq_o
+    output reg  [`XLEN-1:0]      rdata_o,
+    output reg                   irq_o
 );
-    localparam [`XLEN-1:0] MTIME_L    = 32'h6000bff8;
-    localparam [`XLEN-1:0] MTIME_H    = 32'h6000bffc;
-    localparam [`XLEN-1:0] MTIMECMP_L = 32'h60004000;
-    localparam [`XLEN-1:0] MTIMECMP_H = 32'h60004004;
+
+    // Offsets within timer MMIO region (0x6000_0000 - 0x6000_ffff)
+    localparam [15:0] MTIME_L    = 16'hbff8; // 0x6000bff8
+    localparam [15:0] MTIME_H    = 16'hbffc; // 0x6000bffc
+    localparam [15:0] MTIMECMP_L = 16'h4000; // 0x60004000
+    localparam [15:0] MTIMECMP_H = 16'h4004; // 0x60004004
 
     reg [63:0] mtime;
     reg [63:0] mtimecmp;
-    reg [`XLEN-1:0] rdata;
 
     always @(posedge clk_i) begin
         if (rst_i) begin
             mtime    <= 64'd0;
             mtimecmp <= 64'hffffffffffffffff;
-            rdata    <= {`XLEN{1'b0}};
+            rdata_o  <= {`XLEN{1'b0}};
+            irq_o    <= 1'b0;
         end else begin
-            if (we_i && (wstrb_i[3:0] == 4'b1111)) begin
+            irq_o <= (mtime >= mtimecmp);
+`ifdef RV64
+            if (we_i && (addr_i == MTIME_L || addr_i == MTIME_H) && ((wstrb_i[3:0] == 4'b1111) || (wstrb_i[7:4] == 4'b1111))) begin
+                if (wstrb_i[3:0] == 4'b1111) mtime[31:0]  <= wdata_i[31:0];
+                if (wstrb_i[7:4] == 4'b1111) mtime[63:32] <= wdata_i[63:32];
+            end else begin
+                mtime <= mtime + 64'd1;
+            end
+            if (we_i && (addr_i == MTIMECMP_L || addr_i == MTIMECMP_H)) begin
+                if (wstrb_i[3:0] == 4'b1111) mtimecmp[31:0]  <= wdata_i[31:0];
+                if (wstrb_i[7:4] == 4'b1111) mtimecmp[63:32] <= wdata_i[63:32];
+            end
+            if (re_i) begin
                 case (addr_i)
-                    MTIME_L: mtime[31:0]  <= wdata_i[31:0];
-                    MTIME_H: mtime[63:32] <= wdata_i[31:0];
-                    default: mtime <= mtime + 64'd1;
+                    MTIME_L, MTIME_H:       rdata_o <= mtime;
+                    MTIMECMP_L, MTIMECMP_H: rdata_o <= mtimecmp;
+                    default:                rdata_o <= {`XLEN{1'b0}};
                 endcase
+            end
+`else
+            if (we_i && addr_i == MTIME_L && (wstrb_i[3:0] == 4'b1111)) begin
+                mtime <= {mtime[63:32], wdata_i[31:0]};
+            end else if (we_i && addr_i == MTIME_H && (wstrb_i[3:0] == 4'b1111)) begin
+                mtime <= {wdata_i[31:0], mtime[31:0]};
+            end else begin
+                mtime <= mtime + 64'd1;
+            end
 
+            if (we_i && (wstrb_i[3:0] == 4'b1111)) begin
                 case (addr_i)
                     MTIMECMP_L: mtimecmp[31:0] <= wdata_i[31:0];
                     MTIMECMP_H: mtimecmp[63:32] <= wdata_i[31:0];
                     default: ;
                 endcase
-            end else begin
-                mtime <= mtime + 64'd1;
             end
 
             if (re_i) begin
                 case (addr_i)
-                    MTIME_L:    rdata <= {{(`XLEN-32){1'b0}}, mtime[31:0]};
-                    MTIME_H:    rdata <= {{(`XLEN-32){1'b0}}, mtime[63:32]};
-                    MTIMECMP_L: rdata <= {{(`XLEN-32){1'b0}}, mtimecmp[31:0]};
-                    MTIMECMP_H: rdata <= {{(`XLEN-32){1'b0}}, mtimecmp[63:32]};
-                    default:    rdata <= {`XLEN{1'b0}};
+                    MTIME_L:    rdata_o <= mtime[31:0];
+                    MTIME_H:    rdata_o <= mtime[63:32];
+                    MTIMECMP_L: rdata_o <= mtimecmp[31:0];
+                    MTIMECMP_H: rdata_o <= mtimecmp[63:32];
+                    default:    rdata_o <= {`XLEN{1'b0}};
                 endcase
             end
+`endif
         end
     end
-
-    assign rdata_o = rdata;
-    assign irq_o = (mtime >= mtimecmp);
 endmodule
 
 module m_imem (

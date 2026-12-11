@@ -6,17 +6,19 @@
 IS_RV64 := $(shell grep -E "^\`define\s+RV64" config.vh | wc -l)
 
 ifeq ($(strip $(IS_RV64)),1)
-GCC     := /home/archlab/yfutatsugi/RV32to64/toolchain/xpack-riscv-none-elf-gcc-15.2.0-1/bin/riscv-none-elf-gcc
-GPP     := /home/archlab/yfutatsugi/RV32to64/toolchain/xpack-riscv-none-elf-gcc-15.2.0-1/bin/riscv-none-elf-g++
-OBJCOPY := /home/archlab/yfutatsugi/RV32to64/toolchain/xpack-riscv-none-elf-gcc-15.2.0-1/bin/riscv-none-elf-objcopy
-OBJDUMP := /home/archlab/yfutatsugi/RV32to64/toolchain/xpack-riscv-none-elf-gcc-15.2.0-1/bin/riscv-none-elf-objdump
+MTKERNEL_ARCH := -march=rv64im_zicsr -mabi=lp64
+GCC     := /scratch/yfutatsugi/tool/rv64im/bin/riscv64-unknown-elf-gcc
+GPP     := /scratch/yfutatsugi/tool/rv64im/bin/riscv64-unknown-elf-g++
+OBJCOPY := /scratch/yfutatsugi/tool/rv64im/bin/riscv64-unknown-elf-objcopy
+OBJDUMP := /scratch/yfutatsugi/tool/rv64im/bin/riscv64-unknown-elf-objdump
 else
+MTKERNEL_ARCH := -march=rv32im_zicsr -mabi=ilp32
 GCC     := /var/archlab-modules/riscv-gnu-toolchain/2026.03.13/bin/riscv64-unknown-elf-gcc
 GPP     := /var/archlab-modules/riscv-gnu-toolchain/2026.03.13/bin/riscv64-unknown-elf-g++
 OBJCOPY := /var/archlab-modules/riscv-gnu-toolchain/2026.03.13/bin/riscv64-unknown-elf-objcopy
 OBJDUMP := /var/archlab-modules/riscv-gnu-toolchain/2026.03.13/bin/riscv64-unknown-elf-objdump
 endif
-VIVADO  := /var/archlab-modules/amd/2025.2.1/Vivado/bin/vivado
+VIVADO  := /scratch/yfutatsugi/tool/vivado-2024.1
 VPP     := /var/archlab-modules/amd/2025.2.1/Vitis/bin/v++
 RTLSIM  := /var/archlab-modules/verilator/5.046/bin/verilator
 
@@ -58,13 +60,15 @@ MTKERNEL_COMMON_C_SRCS := \
 	$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/interrupt.c \
 	$(MTKERNEL_DIR)/lib/libtm/libtm.c \
 	$(MTKERNEL_DIR)/lib/libtm/libtm_printf.c \
-	$(MTKERNEL_DIR)/lib/libtm/sysdepend/iote_riscv/tm_com.c \
-	app/st7789.c
+	$(MTKERNEL_DIR)/lib/libtm/sysdepend/iote_riscv/tm_com.c
+CFU_PG_SRCS := \
+	app/st7789.c \
+	app/util.c
 MTKERNEL_ASM_SRCS := \
 	$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/startup.S \
 	$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/dispatch.S
 MTKERNEL_APP_SRC ?= $(MTKERNEL_DIR)/kernel/usermain/usermain0.c
-MTKERNEL_CFLAGS := -Os -std=gnu17 -march=rv32im_zicsr -mabi=ilp32 \
+MTKERNEL_CFLAGS := -Os -std=gnu17 $(MTKERNEL_ARCH) \
 	-ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
 	-nostdlib -mno-relax
 MTKERNEL_CPPFLAGS := -D_IOTE_RISCV_ -DCFU_MTKERNEL \
@@ -74,8 +78,9 @@ MTKERNEL_CPPFLAGS := -D_IOTE_RISCV_ -DCFU_MTKERNEL \
 MTKERNEL_LDFLAGS := -Wl,--gc-sections -Wl,--build-id=none -Tapp/mtkernel_link.ld
 MTKERNEL_CLK_FREQ_MHZ := $(shell awk '/CLK_FREQ_MHZ/ {print $$3; exit}' config.vh)
 MTKERNEL_FPGA_TIMER_HZ := $(shell expr $(MTKERNEL_CLK_FREQ_MHZ) \* 1000000)
+MTKERNEL_CONSOLE ?= CFU_CONSOLE_LCD
 MTKERNEL_FPGA_DEFS := \
-	-DCFU_MTKERNEL_FPGA -DCFU_MTKERNEL_TIMER_HZ=$(MTKERNEL_FPGA_TIMER_HZ)UL
+	-D$(MTKERNEL_CONSOLE) -DCFU_MTKERNEL_TIMER_HZ=$(MTKERNEL_FPGA_TIMER_HZ)UL
 MTKERNEL_FPGA_MAP := build/mtkernel-fpga.map
 
 prog:
@@ -84,7 +89,7 @@ prog:
 		$(MTKERNEL_LDFLAGS) -Wl,-Map,$(MTKERNEL_FPGA_MAP) -o build/main.elf \
 		$(MTKERNEL_ASM_SRCS) \
 		$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/reset_hdl.c \
-		$(MTKERNEL_COMMON_C_SRCS) $(MTKERNEL_APP_SRC) -lc -lgcc
+		$(MTKERNEL_COMMON_C_SRCS) $(CFU_PG_SRCS) $(MTKERNEL_APP_SRC) -lc -lgcc
 	$(MAKE) initf
 
 ifeq ($(strip $(IS_RV64)),1)
