@@ -1238,7 +1238,6 @@ module csr_file (
 );
 
     localparam [1:0] PRIV_M = 2'b11;
-    reg [1:0] current_priv;
     reg [`XLEN-1:0] mstatus;
     reg [`XLEN-1:0] mie;
     reg [`XLEN-1:0] mtvec;
@@ -1257,7 +1256,6 @@ module csr_file (
 
     always @(posedge clk_i) begin
         if (rst_i) begin
-            current_priv <= PRIV_M;
             mstatus <= {{(`XLEN-13){1'b0}}, PRIV_M, 11'b0};
             mie     <= {`XLEN{1'b0}};
             mtvec   <= {`XLEN{1'b0}};
@@ -1268,19 +1266,16 @@ module csr_file (
             mcause         <= trap_cause_i;
             mstatus[7]     <= mstatus[3];
             mstatus[3]     <= 1'b0;
-            mstatus[12:11] <= current_priv;
-            current_priv   <= PRIV_M;
+            mstatus[12:11] <= PRIV_M;
         end else if (mret_i) begin
             mstatus[3]     <= mstatus[7];
             mstatus[7]     <= 1'b1;
-            current_priv   <= mstatus[12:11];
             mstatus[12:11] <= PRIV_M;
         end else if (we_i) begin
             if (wsel_mstatus_i) begin
                 mstatus[`XLEN-1:13] <= wdata_i[`XLEN-1:13];
                 mstatus[10:0]       <= wdata_i[10:0];
-                if (wdata_i[12:11] == PRIV_M)
-                    mstatus[12:11] <= wdata_i[12:11];
+                mstatus[12:11]      <= PRIV_M;
             end
             if (wsel_mie_i) mie    <= wdata_i;
             if (wsel_mtvec_i) mtvec  <= {wdata_i[`XLEN-1:2], 2'b00};

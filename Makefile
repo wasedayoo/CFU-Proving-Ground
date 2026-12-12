@@ -67,7 +67,7 @@ CFU_PG_SRCS := \
 MTKERNEL_ASM_SRCS := \
 	$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/startup.S \
 	$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/dispatch.S
-MTKERNEL_APP_SRC ?= $(MTKERNEL_DIR)/kernel/usermain/usermain0.c
+MTKERNEL_APP_SRC ?= $(MTKERNEL_DIR)/kernel/usermain/usermain.c
 MTKERNEL_CFLAGS := -Os -std=gnu17 $(MTKERNEL_ARCH) \
 	-ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
 	-nostdlib -mno-relax
@@ -78,7 +78,8 @@ MTKERNEL_CPPFLAGS := -D_IOTE_RISCV_ -DCFU_MTKERNEL \
 MTKERNEL_LDFLAGS := -Wl,--gc-sections -Wl,--build-id=none -Tapp/mtkernel_link.ld
 MTKERNEL_CLK_FREQ_MHZ := $(shell awk '/CLK_FREQ_MHZ/ {print $$3; exit}' config.vh)
 MTKERNEL_FPGA_TIMER_HZ := $(shell expr $(MTKERNEL_CLK_FREQ_MHZ) \* 1000000)
-MTKERNEL_CONSOLE ?= CFU_CONSOLE_LCD
+MTKERNEL_CONSOLE ?= CFU_CONSOLE_TOHOST
+# MTKERNEL_CONSOLE ?= CFU_CONSOLE_LCD
 MTKERNEL_FPGA_DEFS := \
 	-D$(MTKERNEL_CONSOLE) -DCFU_MTKERNEL_TIMER_HZ=$(MTKERNEL_FPGA_TIMER_HZ)UL
 MTKERNEL_FPGA_MAP := build/mtkernel-fpga.map

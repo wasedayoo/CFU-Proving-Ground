@@ -1,6 +1,6 @@
 # CFU Proving Ground
 CFU Proving Ground is a hardware-software co-design environment for FPGAs based on the RISC-V architecture.
-This enables agile development of ASIPs (Application-Specific Integrated Products) through a soft processor supporting the RV32IM instruction set, an RTL-based design flow, and a CFU (Custom Function Unit), which is a resource-efficient ALU-based accelerator.
+This enables agile development of ASIPs (Application-Specific Integrated Products) through a soft processor supporting the RV32IM and RV64IM instruction sets, an RTL-based design flow, and a CFU (Custom Function Unit), which is a resource-efficient ALU-based accelerator.
 
 For information on how to create and use Custom Function Units (CFUs), please see [CFU Implementation Guide](cfu.md).
 
@@ -74,13 +74,10 @@ The simulation will not finish. Please press Ctrl + C in the terminal to end the
 
 ## Step (4) : Run the RISC-V processor on an FPGA board
 
-Memory initialization files `memi.txt` and `memd.txt` are compiled from micro T-Kernel and
-`../mtkernel_cfu/kernel/usermain/usermain.c` with the following command.
+Memory initialization files `memi.txt` and `memd.txt` are compiled from `main.c` with the following command.
 ```
 $ make prog
 ```
-
-The former bare-metal application can be compiled with `make baremetal-prog`.
 
 The default FPGA board is Arty A7.
 If you want to use Nexys A7, modify `Makefile` to use `TARGET=nexys_a7`.
@@ -112,7 +109,7 @@ When the FPGA is configured, an application displays many random characters, sim
 ## Memory Map
 The default memory map is shown below.
 The sizes of instruction memory and data memory can be changed in `config.vh`.
-If you change the size of the data memory, please appropriately modify the LENGTH of dmem in `app/mtkernel_link.ld`.
+If you change the size of the data memory, please appropriately modify the LENGTH of dmem in `app/link.ld`.
 
 | addr   |  description                     |
 | -----------| -----------------------------|
@@ -141,13 +138,13 @@ For example, if you want to use 64KiB of DMEM (Data Memory), you would set: `` `
 ```verilog
 // ram
 `define IMEM_SIZE (32*1024) // instruction memory size in byte
-`define DMEM_SIZE (32*1024) // data memory size in byte
+`define DMEM_SIZE (16*1024) // data memory size in byte
 ```
 
 ### Software Side
-The compiler is unaware of the amount of memory the hardware provides. The user must specify this configuration using the linker script (`app/mtkernel_link.ld`).
+The compiler is unaware of the amount of memory the hardware provides. The user must specify this configuration using the linker script (`app/link.ld`).
 
-Specifically, you need to change the `LENGTH` value in the `MEMORY` section of `app/mtkernel_link.ld`.
+Specifically, you need to change the `LENGTH` value in the `MEMORY` section of `app/link.ld`.
 
 For example, if the hardware has 64KiB of DMEM, you would set the `LENGTH` to `0x00010000` (which is 65,536, or 64 * 1024): `dmem : ORIGIN = 0x10000000, LENGTH = 0x00010000`
 ```
@@ -159,3 +156,18 @@ MEMORY {
 > [!NOTE]
 > Even if FPGA board has sufficient Block RAM, you might be unable to generate a bitstream in Vivado when you increase the size of the `dmem`.
 > This is likely because the `dmem` description does not adhere to the Vivado User Guide.
+
+## How to Switch between RV32 and RV64?
+The default configuration uses RV32IM. To switch to RV64IM, replace the following line in `config.vh`:
+
+```verilog
+`define RV32
+```
+
+with:
+
+```verilog
+`define RV64
+```
+
+No other source-code configuration changes are required. Run `make` again after changing the definition to rebuild the software and RTL simulation for the selected architecture. To switch back to RV32IM, replace `RV64` with `RV32`.
