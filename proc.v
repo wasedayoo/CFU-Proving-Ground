@@ -144,7 +144,6 @@ module cpu (
     wire If_v = (Ma_pc_redirect) ? 0 : (IfId_load_muldiv_use) ? IfId_v : 1;
     wire Id_v = (Ma_pc_redirect || IfId_load_muldiv_use) ? 0 : IfId_v;
     wire Ex_v = (Ma_pc_redirect) ? 0 : IdEx_v;
-    // An instruction that raises a synchronous exception does not retire.
     wire Ma_v = ExMa_v && !Ma_trap;
     wire stall = ExMa_stall;
 
