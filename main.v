@@ -159,7 +159,6 @@ module machine_timer (
     output reg                   irq_o
 );
 
-    // Offsets within timer MMIO region (0x6000_0000 - 0x6000_ffff)
     localparam [15:0] MTIME_L    = 16'hbff8; // 0x6000bff8
     localparam [15:0] MTIME_H    = 16'hbffc; // 0x6000bffc
     localparam [15:0] MTIMECMP_L = 16'h4000; // 0x60004000

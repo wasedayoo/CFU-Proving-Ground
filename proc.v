@@ -134,15 +134,15 @@ module cpu (
     wire        Ma_br_misp     = (rst) ? 1 :
                                  (ExMa_v && ExMa_is_ctrl_tsfr &&
                                  ((Ma_br_tkn) ? ExMa_br_misp_rslt1 : ExMa_br_misp_rslt2));
-    wire        Ma_pc_redirect = Ma_br_misp || Ma_mret || Ma_trap || Ma_csr_flush;
+    wire        Ma_flush       = Ma_br_misp || Ma_mret || Ma_trap || Ma_csr_flush;
     wire [`XLEN-1:0] Ma_redirect_pc  = (rst)         ? `RESET_VECTOR :
                                        (Ma_trap)     ? csr_mtvec :
                                        (Ma_mret)     ? ExMa_mret_pc :
                                        (ExMa_br_tkn) ? ExMa_br_tkn_pc : ExMa_pc+4;
 
-    wire If_v = (Ma_pc_redirect) ? 0 : (IfId_load_muldiv_use) ? IfId_v : 1;
-    wire Id_v = (Ma_pc_redirect || IfId_load_muldiv_use) ? 0 : IfId_v;
-    wire Ex_v = (Ma_pc_redirect) ? 0 : IdEx_v;
+    wire If_v = (Ma_flush) ? 0 : (IfId_load_muldiv_use) ? IfId_v : 1;
+    wire Id_v = (Ma_flush || IfId_load_muldiv_use) ? 0 : IfId_v;
+    wire Ex_v = (Ma_flush) ? 0 : IdEx_v;
     wire Ma_v = ExMa_v && !Ma_ecall;
     wire stall = ExMa_stall;
 
@@ -183,7 +183,7 @@ module cpu (
     assign If_pc_stall = ExMa_stall || IfId_load_muldiv_use;
     assign If_pc_inc = (If_pc_stall) ? 0 : 4;
     assign If_pc = (w_stall) ? r_pc :
-                   (Ma_pc_redirect               ) ? Ma_redirect_pc :
+                   (Ma_flush                     ) ? Ma_redirect_pc :
                    (!If_pc_stall & If_br_pred_tkn) ? If_br_pred_pc : r_pc+If_pc_inc;
 
     pre_decoder pre_decoder (
@@ -195,7 +195,7 @@ module cpu (
         .rs2_o       (If_rs2)          // output wire          [4:0]
     );
 
-    wire If_load_muldiv_use = IfId_v && !Ma_pc_redirect && !IfId_load_muldiv_use
+    wire If_load_muldiv_use = IfId_v && !Ma_flush && !IfId_load_muldiv_use
                               && (Id_lsu_ctrl[`LSU_CTRL_IS_LOAD] ||
                                   Id_mul_ctrl[`MUL_CTRL_IS_MUL] ||
                                   Id_div_ctrl[`DIV_CTRL_IS_DIV] ||
