@@ -123,28 +123,27 @@ module cpu (
 
     wire Ma_br_tkn = (ExMa_v && ExMa_br_tkn);
     wire Ma_mret   = (ExMa_v && ExMa_is_mret);
-    wire Ma_trap   = (ExMa_v && ExMa_is_ecall);
+    wire Ma_ecall  = (ExMa_v && ExMa_is_ecall);
     wire [`XLEN-1:0] Ma_retire_next_pc =
         ExMa_br_tkn ? ExMa_br_tkn_pc : ExMa_pc + 4;
     wire Ma_timer_irq = ExMa_v && timer_irq_i && csr_timer_irq_enabled &&
-                        !ExMa_stall && !w_stall && !Ma_trap && !Ma_mret &&
+                        !ExMa_stall && !w_stall && !Ma_ecall && !Ma_mret &&
                         !ExMa_csr_we;
+    wire        Ma_trap        = Ma_ecall || Ma_timer_irq;
     wire        Ma_csr_flush   = ExMa_v && ExMa_csr_we && !ExMa_stall;
     wire        Ma_br_misp     = (rst) ? 1 :
                                  (ExMa_v && ExMa_is_ctrl_tsfr &&
                                  ((Ma_br_tkn) ? ExMa_br_misp_rslt1 : ExMa_br_misp_rslt2));
-    wire        Ma_pc_redirect = Ma_br_misp || Ma_mret || Ma_trap || Ma_timer_irq ||
-                                 Ma_csr_flush;
+    wire        Ma_pc_redirect = Ma_br_misp || Ma_mret || Ma_trap || Ma_csr_flush;
     wire [`XLEN-1:0] Ma_redirect_pc  = (rst)         ? `RESET_VECTOR :
                                        (Ma_trap)     ? csr_mtvec :
-                                       (Ma_timer_irq)? csr_mtvec :
                                        (Ma_mret)     ? ExMa_mret_pc :
                                        (ExMa_br_tkn) ? ExMa_br_tkn_pc : ExMa_pc+4;
 
     wire If_v = (Ma_pc_redirect) ? 0 : (IfId_load_muldiv_use) ? IfId_v : 1;
     wire Id_v = (Ma_pc_redirect || IfId_load_muldiv_use) ? 0 : IfId_v;
     wire Ex_v = (Ma_pc_redirect) ? 0 : IdEx_v;
-    wire Ma_v = ExMa_v && !Ma_trap;
+    wire Ma_v = ExMa_v && !Ma_ecall;
     wire stall = ExMa_stall;
 
 //------------------------------------------------------------------------------
@@ -387,7 +386,7 @@ module cpu (
         .wsel_mcause_i  (ExMa_sel_mcause),
         .wdata_i(ExMa_csr_wdata),
         .mret_i (Ma_mret && !ExMa_stall && !w_stall),
-        .trap_i ((Ma_trap || Ma_timer_irq) && !ExMa_stall && !w_stall),
+        .trap_i (Ma_trap && !ExMa_stall && !w_stall),
         .trap_pc_i(Ma_timer_irq ? Ma_retire_next_pc : ExMa_pc),
         .trap_cause_i(Ma_timer_irq ?
             {1'b1, {(`XLEN-4){1'b0}}, 3'd7} :
