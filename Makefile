@@ -7,20 +7,20 @@ IS_RV64 := $(shell grep -E "^\`define\s+RV64" config.vh | wc -l)
 
 ifeq ($(strip $(IS_RV64)),1)
 MTKERNEL_ARCH := -march=rv64im_zicsr -mabi=lp64
-GCC     := /tools/cad/riscv/rv64ima/bin/riscv64-unknown-elf-gcc
-GPP     := /tools/cad/riscv/rv64ima/bin/riscv64-unknown-elf-g++
-OBJCOPY := /tools/cad/riscv/rv64ima/bin/riscv64-unknown-elf-objcopy
-OBJDUMP := /tools/cad/riscv/rv64ima/bin/riscv64-unknown-elf-objdump
+GCC     := /scratch/yfutatsugi/tool/rv64im/bin/riscv64-unknown-elf-gcc
+GPP     := /scratch/yfutatsugi/tool/rv64im/bin/riscv64-unknown-elf-g++
+OBJCOPY := /scratch/yfutatsugi/tool/rv64im/bin/riscv64-unknown-elf-objcopy
+OBJDUMP := /scratch/yfutatsugi/tool/rv64im/bin/riscv64-unknown-elf-objdump
 else
 MTKERNEL_ARCH := -march=rv32im_zicsr -mabi=ilp32
-GCC     := /tools/cad/riscv/rv32ima/bin/riscv32-unknown-elf-gcc
-GPP     := /tools/cad/riscv/rv32ima/bin/riscv32-unknown-elf-g++
-OBJCOPY := /tools/cad/riscv/rv32ima/bin/riscv32-unknown-elf-objcopy
-OBJDUMP := /tools/cad/riscv/rv32ima/bin/riscv32-unknown-elf-objdump
+GCC     := /var/archlab-modules/riscv-gnu-toolchain/2026.03.13/bin/riscv64-unknown-elf-gcc
+GPP     := /var/archlab-modules/riscv-gnu-toolchain/2026.03.13/bin/riscv64-unknown-elf-g++
+OBJCOPY := /var/archlab-modules/riscv-gnu-toolchain/2026.03.13/bin/riscv64-unknown-elf-objcopy
+OBJDUMP := /var/archlab-modules/riscv-gnu-toolchain/2026.03.13/bin/riscv64-unknown-elf-objdump
 endif
-VIVADO  := /tools/Xilinx/Vivado/2024.1/bin/vivado
-VPP     := /tools/Xilinx/Vitis/2024.1/bin/v++
-RTLSIM  := /tools/cad/bin/verilator
+VIVADO  := /scratch/yfutatsugi/tool/vivado-2024.1
+VPP     := /var/archlab-modules/amd/2025.2.1/Vitis/bin/v++
+RTLSIM  := /var/archlab-modules/verilator/5.046/bin/verilator
 
 TARGET := arty_a7
 # TARGET := cmod_a7
