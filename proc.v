@@ -46,6 +46,10 @@ module cpu (
     reg [                4:0] IfId_rd;
     reg [                4:0] IfId_rs1;
     reg [                4:0] IfId_rs2;
+    reg [                3:0] IfId_set;
+    reg                       IfId_rs1_wb_hit;
+    reg                       IfId_rs2_wb_hit;
+    reg [          `XLEN-1:0] IfId_wb_bypass_data;
 
     // EX: Execution
     reg                       IdEx_v;
@@ -63,8 +67,10 @@ module cpu (
     reg                       IdEx_sel_mstatus;
     reg                       IdEx_sel_mie;
     reg                       IdEx_sel_mtvec;
+    reg                       IdEx_sel_mscratch;
     reg                       IdEx_sel_mepc;
     reg                       IdEx_sel_mcause;
+    reg                       IdEx_sel_mset;
     reg                       IdEx_is_mret;
     reg                       IdEx_is_ecall;
     reg                       IdEx_rs1_fwd_Ma_to_Ex;
@@ -74,6 +80,7 @@ module cpu (
     reg [          `XLEN-1:0] IdEx_imm;
     reg                       IdEx_rf_we;
     reg [                4:0] IdEx_rd;
+    reg [                3:0] IdEx_set;
     reg [          `XLEN-1:0] IdEx_j_pc4;
 
     // MA: Memory Access
@@ -90,14 +97,17 @@ module cpu (
     reg [ `DBUS_OFFSET_W-1:0] ExMa_dbus_offset;
     reg                       ExMa_rf_we;
     reg [                4:0] ExMa_rd;
+    reg [                3:0] ExMa_set;
     reg [          `XLEN-1:0] ExMa_rslt;
     reg [          `XLEN-1:0] ExMa_mdc_rslt;  // mul_div_cfu_rslt
     reg                       ExMa_csr_we;
     reg                       ExMa_sel_mstatus;
     reg                       ExMa_sel_mie;
     reg                       ExMa_sel_mtvec;
+    reg                       ExMa_sel_mscratch;
     reg                       ExMa_sel_mepc;
     reg                       ExMa_sel_mcause;
+    reg                       ExMa_sel_mset;
     reg [          `XLEN-1:0] ExMa_csr_wdata;
     reg                       ExMa_is_mret;
     reg [          `XLEN-1:0] ExMa_mret_pc;
@@ -113,6 +123,7 @@ module cpu (
     reg [               31:0] MaWb_ir;
     reg                       MaWb_rf_we;
     reg [                4:0] MaWb_rd;
+    reg [                3:0] MaWb_set;
     reg [          `XLEN-1:0] MaWb_rslt;
 
 //------------------------------------------------------------------------------
@@ -122,8 +133,8 @@ module cpu (
     always @(posedge clk_i) if (!w_stall) rst <= rst_i;
 
     wire Ma_br_tkn = (ExMa_v && ExMa_br_tkn);
-    wire Ma_mret   = (ExMa_v && ExMa_is_mret);
-    wire Ma_ecall  = (ExMa_v && ExMa_is_ecall);
+    wire Ma_mret   = (ExMa_v && ExMa_is_mret && !ExMa_stall);
+    wire Ma_ecall  = (ExMa_v && ExMa_is_ecall && !ExMa_stall);
     wire [`XLEN-1:0] Ma_retire_next_pc =
         ExMa_br_tkn ? ExMa_br_tkn_pc : ExMa_pc + 4;
     wire Ma_timer_irq = ExMa_v && timer_irq_i && csr_timer_irq_enabled &&
@@ -200,14 +211,16 @@ module cpu (
                                   Id_mul_ctrl[`MUL_CTRL_IS_MUL] ||
                                   Id_div_ctrl[`DIV_CTRL_IS_DIV] ||
                                   Id_cfu_ctrl[`CFU_CTRL_IS_CFU]  )
-                              && IfId_rf_we && ((IfId_rd==If_rs1) || (IfId_rd==If_rs2));
+                              && IfId_rf_we && (IfId_set == csr_cur_set)
+                              && ((IfId_rd==If_rs1) || (IfId_rd==If_rs2));
 
     always @(posedge clk_i) if (!w_stall) begin
         r_pc <= If_pc;  // update pc
         if (rst) begin
-            IfId_v  <= 0;
-            IfId_pc <= 0;
-            IfId_ir <= `NOP;
+            IfId_v               <= 0;
+            IfId_pc              <= 0;
+            IfId_ir              <= `NOP;
+            IfId_load_muldiv_use <= 0;
         end else if (!ExMa_stall) begin
             IfId_v               <= If_v;
             IfId_load_muldiv_use <= If_load_muldiv_use;
@@ -221,6 +234,7 @@ module cpu (
                 IfId_rd          <= If_rd;
                 IfId_rs1         <= If_rs1;
                 IfId_rs2         <= If_rs2;
+                IfId_set         <= csr_cur_set;
             end
         end
     end
@@ -240,8 +254,10 @@ module cpu (
     wire                       Id_sel_mstatus;
     wire                       Id_sel_mie;
     wire                       Id_sel_mtvec;
+    wire                       Id_sel_mscratch;
     wire                       Id_sel_mepc;
     wire                       Id_sel_mcause;
+    wire                       Id_sel_mset;
     wire                       Id_is_mret;
     wire                       Id_is_ecall;
     decoder decoder (
@@ -256,8 +272,10 @@ module cpu (
         .sel_mstatus_o  (Id_sel_mstatus),
         .sel_mie_o      (Id_sel_mie),
         .sel_mtvec_o    (Id_sel_mtvec),
+        .sel_mscratch_o (Id_sel_mscratch),
         .sel_mepc_o     (Id_sel_mepc),
         .sel_mcause_o   (Id_sel_mcause),
+        .sel_mset_o     (Id_sel_mset),
         .csr_ctrl_o (Id_csr_ctrl),   // output wire                 [2:0]
         .is_mret_o  (Id_is_mret),    // output wire
         .is_ecall_o (Id_is_ecall)    // output wire
@@ -272,25 +290,51 @@ module cpu (
     );
 
     // register file
+    wire [`XLEN-1:0] Id_xrs1_t;
+    wire [`XLEN-1:0] Id_xrs2_t;
     wire [`XLEN-1:0] Id_xrs1;
     wire [`XLEN-1:0] Id_xrs2;
     wire             Wb_xreg_we = MaWb_v && MaWb_rf_we && !ExMa_stall;
+    wire             Id_enable  = !w_stall && !rst && !If_pc_stall;
+    wire             Id_we      = Wb_xreg_we && !w_stall;
+    wire [      8:0] Id_rs1_addr = Id_enable ? {csr_cur_set, If_ir[19:15]} : {IfId_set, IfId_rs1};
+    wire [      8:0] Id_rs2_addr = Id_enable ? {csr_cur_set, If_ir[24:20]} : {IfId_set, IfId_rs2};
+    wire [      8:0] Wb_rd_addr  = {MaWb_set, MaWb_rd};
+
     regfile xreg (
-        .clk_i  (clk_i),       // input  wire
-        .rs1_i  (IfId_rs1),    // input  wire       [4:0]
-        .rs2_i  (IfId_rs2),    // input  wire       [4:0]
-        .xrs1_o (Id_xrs1),     // output wire [`XLEN-1:0]
-        .xrs2_o (Id_xrs2),     // output wire [`XLEN-1:0]
-        .we_i   (Wb_xreg_we && !w_stall),  // input  wire
-        .rd_i   (MaWb_rd),     // input  wire       [4:0]
-        .wdata_i(MaWb_rslt)    // input  wire [`XLEN-1:0]
+        .clk_i  (clk_i),        // input  wire
+        .rs1_i  (Id_rs1_addr),  // input  wire       [8:0]
+        .rs2_i  (Id_rs2_addr),  // input  wire       [8:0]
+        .xrs1_o (Id_xrs1_t),    // output wire [`XLEN-1:0]
+        .xrs2_o (Id_xrs2_t),    // output wire [`XLEN-1:0]
+        .we_i   (Id_we),        // input  wire
+        .rd_i   (Wb_rd_addr),   // input  wire       [8:0]
+        .wdata_i(MaWb_rslt)     // input  wire [`XLEN-1:0]
     );
 
+    always @(posedge clk_i) if (!w_stall) begin
+        IfId_wb_bypass_data <= MaWb_rslt;
+        if (rst) begin
+            IfId_rs1_wb_hit <= 1'b0;
+            IfId_rs2_wb_hit <= 1'b0;
+        end else begin
+            IfId_rs1_wb_hit <= Id_we && (Wb_rd_addr == Id_rs1_addr);
+            IfId_rs2_wb_hit <= Id_we && (Wb_rd_addr == Id_rs2_addr);
+        end
+    end
+
+    assign Id_xrs1 = (IfId_rs1 == 0) ? 0 :
+                     (Id_we && ({IfId_set, IfId_rs1} == Wb_rd_addr)) ? MaWb_rslt :
+                     IfId_rs1_wb_hit ? IfId_wb_bypass_data : Id_xrs1_t;
+    assign Id_xrs2 = (IfId_rs2 == 0) ? 0 :
+                     (Id_we && ({IfId_set, IfId_rs2} == Wb_rd_addr)) ? MaWb_rslt :
+                     IfId_rs2_wb_hit ? IfId_wb_bypass_data : Id_xrs2_t;
+
     // data forwarding
-    wire Id_rs1_fwd_Ma_to_Ex = IdEx_v && IdEx_rf_we && (IdEx_rd == IfId_rs1);
-    wire Id_rs2_fwd_Ma_to_Ex = IdEx_v && IdEx_rf_we && (IdEx_rd == IfId_rs2);
-    wire Id_rs1_fwd_Wb_to_Ex = ExMa_v && ExMa_rf_we && (ExMa_rd == IfId_rs1);
-    wire Id_rs2_fwd_Wb_to_Ex = ExMa_v && ExMa_rf_we && (ExMa_rd == IfId_rs2);
+    wire Id_rs1_fwd_Ma_to_Ex = IdEx_v && IdEx_rf_we && (IdEx_set == IfId_set) && (IdEx_rd == IfId_rs1);
+    wire Id_rs2_fwd_Ma_to_Ex = IdEx_v && IdEx_rf_we && (IdEx_set == IfId_set) && (IdEx_rd == IfId_rs2);
+    wire Id_rs1_fwd_Wb_to_Ex = ExMa_v && ExMa_rf_we && (ExMa_set == IfId_set) && (ExMa_rd == IfId_rs1);
+    wire Id_rs2_fwd_Wb_to_Ex = ExMa_v && ExMa_rf_we && (ExMa_set == IfId_set) && (ExMa_rd == IfId_rs2);
 
     wire Id_use_imm = Id_src2_ctrl[`SRC2_CTRL_USE_AUIPC] | Id_src2_ctrl[`SRC2_CTRL_USE_IMM];
 
@@ -323,8 +367,10 @@ module cpu (
             IdEx_sel_mstatus      <= Id_sel_mstatus;
             IdEx_sel_mie          <= Id_sel_mie;
             IdEx_sel_mtvec        <= Id_sel_mtvec;
+            IdEx_sel_mscratch     <= Id_sel_mscratch;
             IdEx_sel_mepc         <= Id_sel_mepc;
             IdEx_sel_mcause       <= Id_sel_mcause;
+            IdEx_sel_mset         <= Id_sel_mset;
             IdEx_is_mret          <= Id_is_mret;
             IdEx_is_ecall         <= Id_is_ecall;
             IdEx_rs1_fwd_Ma_to_Ex <= Id_rs1_fwd_Ma_to_Ex;
@@ -334,6 +380,7 @@ module cpu (
             IdEx_imm              <= Id_imm;
             IdEx_rf_we            <= IfId_rf_we;
             IdEx_rd               <= IfId_rd;
+            IdEx_set              <= IfId_set;
             IdEx_cfu_ctrl         <= Id_cfu_ctrl;  // Note
         end
     end
@@ -352,6 +399,7 @@ module cpu (
     wire [ `XLEN-1:0] csr_mepc;
     wire [ `XLEN-1:0] csr_mtvec;
     wire              csr_timer_irq_enabled;
+    wire [       3:0] csr_cur_set;
     wire [ `XLEN-1:0] Ex_csr_src = IdEx_csr_ctrl[2] ?
                                    {{(`XLEN-5){1'b0}}, IdEx_ir[19:15]} : Ex_src1;
     wire              Ex_csr_rw = (IdEx_csr_ctrl[1:0] == 2'b01);
@@ -372,18 +420,23 @@ module cpu (
         .rsel_mstatus_i (IdEx_sel_mstatus),
         .rsel_mie_i     (IdEx_sel_mie),
         .rsel_mtvec_i   (IdEx_sel_mtvec),
+        .rsel_mscratch_i(IdEx_sel_mscratch),
         .rsel_mepc_i    (IdEx_sel_mepc),
         .rsel_mcause_i  (IdEx_sel_mcause),
+        .rsel_mset_i    (IdEx_sel_mset),
         .rdata_o(csr_rdata),
         .mepc_o (csr_mepc),
         .mtvec_o(csr_mtvec),
         .timer_irq_enabled_o(csr_timer_irq_enabled),
+        .cur_set_o(csr_cur_set),
         .we_i   (ExMa_v && ExMa_csr_we && !ExMa_stall && !w_stall),
         .wsel_mstatus_i (ExMa_sel_mstatus),
         .wsel_mie_i     (ExMa_sel_mie),
         .wsel_mtvec_i   (ExMa_sel_mtvec),
+        .wsel_mscratch_i(ExMa_sel_mscratch),
         .wsel_mepc_i    (ExMa_sel_mepc),
         .wsel_mcause_i  (ExMa_sel_mcause),
+        .wsel_mset_i    (ExMa_sel_mset),
         .wdata_i(ExMa_csr_wdata),
         .mret_i (Ma_mret && !ExMa_stall && !w_stall),
         .trap_i (Ma_trap && !ExMa_stall && !w_stall),
@@ -509,13 +562,16 @@ module cpu (
             ExMa_dbus_offset   <= dbus_offset;
             ExMa_rf_we         <= IdEx_rf_we;
             ExMa_rd            <= IdEx_rd;
+            ExMa_set           <= IdEx_set;
             ExMa_rslt          <= (IdEx_csr_ctrl != 0) ? csr_rdata : Ex_alu_rslt;
             ExMa_csr_we        <= Ex_csr_we;
             ExMa_sel_mstatus   <= IdEx_sel_mstatus;
             ExMa_sel_mie       <= IdEx_sel_mie;
             ExMa_sel_mtvec     <= IdEx_sel_mtvec;
+            ExMa_sel_mscratch  <= IdEx_sel_mscratch;
             ExMa_sel_mepc      <= IdEx_sel_mepc;
             ExMa_sel_mcause    <= IdEx_sel_mcause;
+            ExMa_sel_mset      <= IdEx_sel_mset;
             ExMa_csr_wdata     <= Ex_csr_wdata;
             ExMa_is_mret       <= IdEx_is_mret && Ex_valid;
             ExMa_mret_pc       <= Ex_mret_pc;
@@ -549,6 +605,7 @@ module cpu (
             MaWb_ir    <= ExMa_ir;
             MaWb_rf_we <= ExMa_rf_we;
             MaWb_rd    <= ExMa_rd;
+            MaWb_set   <= ExMa_set;
             MaWb_rslt  <= Ma_rslt;
         end
     end
@@ -630,26 +687,41 @@ module pre_decoder (
 endmodule
 
 /******************************************************************************************/
-module regfile (  ///// register file with bypassing
+module regfile (  ///// 16-set synchronous BRAM register file (2x SDP RAMB36E1)
     input  wire        clk_i,
-    input  wire [ 4:0] rs1_i,
-    input  wire [ 4:0] rs2_i,
+    input  wire [ 8:0] rs1_i,
+    input  wire [ 8:0] rs2_i,
     output wire [`XLEN-1:0] xrs1_o,
     output wire [`XLEN-1:0] xrs2_o,
     input  wire        we_i,
-    input  wire [ 4:0] rd_i,
+    input  wire [ 8:0] rd_i,
     input  wire [`XLEN-1:0] wdata_i
 );
 
-    reg [`XLEN-1:0] ram[0:31];
-
-    assign xrs1_o = (rs1_i == 0) ? 0 : (we_i && rs1_i == rd_i) ? wdata_i : ram[rs1_i];
-    assign xrs2_o = (rs2_i == 0) ? 0 : (we_i && rs2_i == rd_i) ? wdata_i : ram[rs2_i];
-    always @(posedge clk_i) begin
-        if (we_i) begin
-            ram[rd_i] <= wdata_i;
+    integer i;
+    (* ram_style = "block" *) reg [`XLEN-1:0] ram_a[0:511];
+    (* ram_style = "block" *) reg [`XLEN-1:0] ram_b[0:511];
+    initial begin
+        for (i = 0; i < 512; i = i + 1) begin
+            ram_a[i] = {`XLEN{1'b0}};
+            ram_b[i] = {`XLEN{1'b0}};
         end
     end
+
+    reg [`XLEN-1:0] r_xrs1 = {`XLEN{1'b0}};
+    reg [`XLEN-1:0] r_xrs2 = {`XLEN{1'b0}};
+
+    always @(posedge clk_i) begin
+        if (we_i) begin
+            ram_a[rd_i] <= wdata_i;
+            ram_b[rd_i] <= wdata_i;
+        end
+        r_xrs1 <= ram_a[rs1_i];
+        r_xrs2 <= ram_b[rs2_i];
+    end
+
+    assign xrs1_o = r_xrs1;
+    assign xrs2_o = r_xrs2;
 endmodule
 
 /******************************************************************************************/
@@ -1108,8 +1180,10 @@ module decoder (
     output wire                        sel_mstatus_o,
     output wire                        sel_mie_o,
     output wire                        sel_mtvec_o,
+    output wire                        sel_mscratch_o,
     output wire                        sel_mepc_o,
     output wire                        sel_mcause_o,
+    output wire                        sel_mset_o,
     output wire                        is_mret_o,
     output wire                        is_ecall_o
 );
@@ -1126,8 +1200,10 @@ module decoder (
     assign sel_mstatus_o = is_csr && (ir[31:20] == 12'h300);
     assign sel_mie_o = is_csr && (ir[31:20] == 12'h304);
     assign sel_mtvec_o = is_csr && (ir[31:20] == 12'h305);
+    assign sel_mscratch_o = is_csr && (ir[31:20] == 12'h340);
     assign sel_mepc_o = is_csr && (ir[31:20] == 12'h341);
     assign sel_mcause_o = is_csr && (ir[31:20] == 12'h342);
+    assign sel_mset_o = is_csr && (ir[31:20] == 12'h7c0);
     assign is_mret_o = (ir == 32'h30200073);
     assign is_ecall_o = (ir == 32'h00000073);
 
@@ -1217,19 +1293,24 @@ module csr_file (
     input  wire             rsel_mstatus_i,
     input  wire             rsel_mie_i,
     input  wire             rsel_mtvec_i,
+    input  wire             rsel_mscratch_i,
     input  wire             rsel_mepc_i,
     input  wire             rsel_mcause_i,
+    input  wire             rsel_mset_i,
     output wire [`XLEN-1:0] rdata_o,
     output wire [`XLEN-1:0] mepc_o,
     output wire [`XLEN-1:0] mtvec_o,
     output wire             timer_irq_enabled_o,
+    output wire [      3:0] cur_set_o,
 
     input  wire             we_i,
     input  wire             wsel_mstatus_i,
     input  wire             wsel_mie_i,
     input  wire             wsel_mtvec_i,
+    input  wire             wsel_mscratch_i,
     input  wire             wsel_mepc_i,
     input  wire             wsel_mcause_i,
+    input  wire             wsel_mset_i,
     input  wire [`XLEN-1:0] wdata_i,
     input  wire             mret_i,
     input  wire             trap_i,
@@ -1241,46 +1322,59 @@ module csr_file (
     reg [`XLEN-1:0] mstatus;
     reg [`XLEN-1:0] mie;
     reg [`XLEN-1:0] mtvec;
+    reg [`XLEN-1:0] mscratch;
     reg [`XLEN-1:0] mepc;
     reg [`XLEN-1:0] mcause;
+    reg [      3:0] cur_set;
+    reg [      3:0] next_set;
 
     assign mepc_o = mepc;
     assign mtvec_o = mtvec;
     assign timer_irq_enabled_o = mstatus[3] && mie[7];
+    assign cur_set_o = cur_set;
 
     assign rdata_o = ({`XLEN{rsel_mstatus_i}} & mstatus) |
                      ({`XLEN{rsel_mie_i}} & mie) |
                      ({`XLEN{rsel_mtvec_i}} & mtvec) |
+                     ({`XLEN{rsel_mscratch_i}} & mscratch) |
                      ({`XLEN{rsel_mepc_i}} & mepc) |
-                     ({`XLEN{rsel_mcause_i}} & mcause);
+                     ({`XLEN{rsel_mcause_i}} & mcause) |
+                     ({`XLEN{rsel_mset_i}} & {{(`XLEN-8){1'b0}}, cur_set, next_set});
 
     always @(posedge clk_i) begin
         if (rst_i) begin
-            mstatus <= {{(`XLEN-13){1'b0}}, PRIV_M, 11'b0};
-            mie     <= {`XLEN{1'b0}};
-            mtvec   <= {`XLEN{1'b0}};
-            mepc    <= {`XLEN{1'b0}};
-            mcause  <= {`XLEN{1'b0}};
+            mstatus  <= {{(`XLEN-13){1'b0}}, PRIV_M, 11'b0};
+            mie      <= {`XLEN{1'b0}};
+            mtvec    <= {`XLEN{1'b0}};
+            mscratch <= {`XLEN{1'b0}};
+            mepc     <= {`XLEN{1'b0}};
+            mcause   <= {`XLEN{1'b0}};
+            cur_set  <= 4'd0;
+            next_set <= 4'd0;
         end else if (trap_i) begin
             mepc           <= {trap_pc_i[`XLEN-1:2], 2'b00};
             mcause         <= trap_cause_i;
             mstatus[7]     <= mstatus[3];
             mstatus[3]     <= 1'b0;
             mstatus[12:11] <= PRIV_M;
+            cur_set        <= 4'd0;
         end else if (mret_i) begin
             mstatus[3]     <= mstatus[7];
             mstatus[7]     <= 1'b1;
             mstatus[12:11] <= PRIV_M;
+            cur_set        <= next_set;
         end else if (we_i) begin
             if (wsel_mstatus_i) begin
                 mstatus[`XLEN-1:13] <= wdata_i[`XLEN-1:13];
                 mstatus[10:0]       <= wdata_i[10:0];
                 mstatus[12:11]      <= PRIV_M;
             end
-            if (wsel_mie_i) mie    <= wdata_i;
-            if (wsel_mtvec_i) mtvec  <= {wdata_i[`XLEN-1:2], 2'b00};
-            if (wsel_mepc_i) mepc   <= {wdata_i[`XLEN-1:2], 2'b00};
-            if (wsel_mcause_i) mcause <= wdata_i;
+            if (wsel_mie_i)    mie      <= wdata_i;
+            if (wsel_mtvec_i)    mtvec    <= {wdata_i[`XLEN-1:2], 2'b00};
+            if (wsel_mscratch_i) mscratch <= wdata_i;
+            if (wsel_mepc_i)     mepc     <= {wdata_i[`XLEN-1:2], 2'b00};
+            if (wsel_mcause_i) mcause   <= wdata_i;
+            if (wsel_mset_i)   next_set <= wdata_i[3:0];
         end
     end
 
