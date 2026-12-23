@@ -18,9 +18,9 @@ module top;
     reg [63:0] br_misp_cntr = 0;
     always @(posedge clk) if (!m0.rst && !cpu_sim_fini && !m0.cpu.stall_i) begin
         if (!m0.cpu.stall && m0.cpu.Ma_v) minstret <= minstret + 1;
-        if (m0.cpu.ExMa_v && m0.cpu.ExMa_is_ctrl_tsfr)
+        if (m0.cpu.ExMa_v && m0.cpu.ExMa_ctrl_tsfr)
           br_pred_cntr <= br_pred_cntr + 1;
-        if (m0.cpu.ExMa_v && m0.cpu.ExMa_is_ctrl_tsfr && m0.cpu.Ma_br_misp)
+        if (m0.cpu.ExMa_v && m0.cpu.ExMa_ctrl_tsfr && m0.cpu.Ma_br_misp)
           br_misp_cntr <= br_misp_cntr + 1;
     end
 //==============================================================================
@@ -99,9 +99,9 @@ module top;
         else $write("( ) ");
         if (m0.cpu.ExMa_v) $write("%x ", m0.cpu.ExMa_pc); else $write("-------- ");
         if (m0.cpu.MaWb_v) $write("%x:", m0.cpu.MaWb_pc); else $write("--------:");
-        if (m0.cpu.ExMa_v && m0.cpu.ExMa_is_ctrl_tsfr) begin
+        if (m0.cpu.ExMa_v && m0.cpu.ExMa_ctrl_tsfr) begin
             $write(" JB_in_Ma:");
-            if (m0.cpu.ExMa_is_ctrl_tsfr && m0.cpu.Ma_br_misp)
+            if (m0.cpu.ExMa_ctrl_tsfr && m0.cpu.Ma_br_misp)
               $write(" miss"); else $write(" hit");
         end
 

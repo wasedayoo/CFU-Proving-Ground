@@ -40,10 +40,10 @@ module main (
     localparam [2:0] RDATA_PERF  = 3'd1;
     localparam [2:0] RDATA_TIMER = 3'd2;
 
-    wire timer_addr_hit = (dbus_addr[31:0] == 32'h6000bff8) ||
-                          (dbus_addr[31:0] == 32'h6000bffc) ||
-                          (dbus_addr[31:0] == 32'h60004000) ||
-                          (dbus_addr[31:0] == 32'h60004004);
+    // Bit 2 selects the low/high word of each 64-bit timer register.
+    wire mtime_hit    = {dbus_addr[31:3], 1'b0, dbus_addr[1:0]} == 32'h6000bff8;
+    wire mtimecmp_hit = {dbus_addr[31:3], 1'b0, dbus_addr[1:0]} == 32'h60004000;
+    wire timer_addr_hit = mtime_hit || mtimecmp_hit;
 
     reg [2:0] rdata_sel = RDATA_DMEM;
     always @(posedge clk) begin
@@ -90,17 +90,15 @@ module main (
         .rdata_o (dmem_rdata)   // output reg  [DATA_WIDTH-1:0]
     );
 
-    wire        timer_re   = !dbus_we && timer_addr_hit;
-    wire        timer_we   =  dbus_we && timer_addr_hit;
-    wire [15:0] timer_addr = dbus_addr[15:0];
     wire [`XLEN-1:0] timer_rdata;
     wire timer_irq;
     machine_timer timer (
         .clk_i   (clk),
         .rst_i   (rst),
-        .re_i    (timer_re),
-        .we_i    (timer_we),
-        .addr_i  (timer_addr),
+        .mtime_we_i   (dbus_we && mtime_hit),
+        .mtimecmp_we_i(dbus_we && mtimecmp_hit),
+        .sel_mtime_i  (dbus_addr[15]),
+        .high_word_i  (dbus_addr[2]),
         .wdata_i (dbus_wdata),
         .wstrb_i (dbus_wstrb),
         .rdata_o (timer_rdata),
@@ -150,22 +148,30 @@ endmodule
 module machine_timer (
     input  wire                  clk_i,
     input  wire                  rst_i,
-    input  wire                  re_i,
-    input  wire                  we_i,
-    input  wire [15:0]           addr_i,
+    input  wire                  mtime_we_i,
+    input  wire                  mtimecmp_we_i,
+    input  wire                  sel_mtime_i,
+    input  wire                  high_word_i,
     input  wire [`XLEN-1:0]      wdata_i,
     input  wire [`XBYTES-1:0]    wstrb_i,
     output reg  [`XLEN-1:0]      rdata_o,
     output reg                   irq_o
 );
 
-    localparam [15:0] MTIME_L    = 16'hbff8; // 0x6000bff8
-    localparam [15:0] MTIME_H    = 16'hbffc; // 0x6000bffc
-    localparam [15:0] MTIMECMP_L = 16'h4000; // 0x60004000
-    localparam [15:0] MTIMECMP_H = 16'h4004; // 0x60004004
-
     reg [63:0] mtime;
     reg [63:0] mtimecmp;
+
+    // rdata_sel in main qualifies reads. Only bit 15 is needed for the data mux.
+    wire [63:0] read_value = sel_mtime_i ? mtime : mtimecmp;
+`ifdef RV64
+    wire write_low  = &wstrb_i[3:0];
+    wire write_high = &wstrb_i[7:4];
+    wire [63:0] write_value = wdata_i;
+`else
+    wire write_low  = !high_word_i && (&wstrb_i);
+    wire write_high =  high_word_i && (&wstrb_i);
+    wire [63:0] write_value = {wdata_i, wdata_i};
+`endif
 
     always @(posedge clk_i) begin
         if (rst_i) begin
@@ -175,50 +181,18 @@ module machine_timer (
             irq_o    <= 1'b0;
         end else begin
             irq_o <= (mtime >= mtimecmp);
+            if (mtime_we_i && (write_low || write_high)) begin
+                if (write_low)  mtime[31:0]  <= write_value[31:0];
+                if (write_high) mtime[63:32] <= write_value[63:32];
+            end else begin
+                mtime <= mtime + 64'd1;
+            end
+            if (mtimecmp_we_i && write_low)  mtimecmp[31:0]  <= write_value[31:0];
+            if (mtimecmp_we_i && write_high) mtimecmp[63:32] <= write_value[63:32];
 `ifdef RV64
-            if (we_i && (addr_i == MTIME_L || addr_i == MTIME_H) && ((wstrb_i[3:0] == 4'b1111) || (wstrb_i[7:4] == 4'b1111))) begin
-                if (wstrb_i[3:0] == 4'b1111) mtime[31:0]  <= wdata_i[31:0];
-                if (wstrb_i[7:4] == 4'b1111) mtime[63:32] <= wdata_i[63:32];
-            end else begin
-                mtime <= mtime + 64'd1;
-            end
-            if (we_i && (addr_i == MTIMECMP_L || addr_i == MTIMECMP_H)) begin
-                if (wstrb_i[3:0] == 4'b1111) mtimecmp[31:0]  <= wdata_i[31:0];
-                if (wstrb_i[7:4] == 4'b1111) mtimecmp[63:32] <= wdata_i[63:32];
-            end
-            if (re_i) begin
-                case (addr_i)
-                    MTIME_L, MTIME_H:       rdata_o <= mtime;
-                    MTIMECMP_L, MTIMECMP_H: rdata_o <= mtimecmp;
-                    default:                rdata_o <= {`XLEN{1'b0}};
-                endcase
-            end
+            rdata_o <= read_value;
 `else
-            if (we_i && addr_i == MTIME_L && (wstrb_i[3:0] == 4'b1111)) begin
-                mtime <= {mtime[63:32], wdata_i[31:0]};
-            end else if (we_i && addr_i == MTIME_H && (wstrb_i[3:0] == 4'b1111)) begin
-                mtime <= {wdata_i[31:0], mtime[31:0]};
-            end else begin
-                mtime <= mtime + 64'd1;
-            end
-
-            if (we_i && (wstrb_i[3:0] == 4'b1111)) begin
-                case (addr_i)
-                    MTIMECMP_L: mtimecmp[31:0] <= wdata_i[31:0];
-                    MTIMECMP_H: mtimecmp[63:32] <= wdata_i[31:0];
-                    default: ;
-                endcase
-            end
-
-            if (re_i) begin
-                case (addr_i)
-                    MTIME_L:    rdata_o <= mtime[31:0];
-                    MTIME_H:    rdata_o <= mtime[63:32];
-                    MTIMECMP_L: rdata_o <= mtimecmp[31:0];
-                    MTIMECMP_H: rdata_o <= mtimecmp[63:32];
-                    default:    rdata_o <= {`XLEN{1'b0}};
-                endcase
-            end
+            rdata_o <= high_word_i ? read_value[63:32] : read_value[31:0];
 `endif
         end
     end

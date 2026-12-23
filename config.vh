@@ -11,7 +11,7 @@
 `define LCD_ROTATE 0 // 0: 0 degree, 1: 90 degree, 2: 180 degree, 3: 270 degree (Left Rotate)
 
 // cpu
-`define CLK_FREQ_MHZ 145 // operating clock frequency in MHz
+`define CLK_FREQ_MHZ 140 // operating clock frequency in MHz
 
 `define RESET_VECTOR 'h00000000
 
@@ -76,63 +76,63 @@
 `define SRC2_CTRL_WIDTH 2
 
 // alu control
-`define ALU_CTRL_IS_SIGNED 0
-`define ALU_CTRL_IS_NEG 1
-`define ALU_CTRL_IS_LESS 2
-`define ALU_CTRL_IS_ADD 3
-`define ALU_CTRL_IS_SHIFT_LEFT 4
-`define ALU_CTRL_IS_SHIFT_RIGHT 5
-`define ALU_CTRL_IS_XOR_OR 6
-`define ALU_CTRL_IS_OR_AND 7
-`define ALU_CTRL_IS_SRC2 8
-`define ALU_CTRL_IS_W 9
+`define ALU_CTRL_SIGNED 0
+`define ALU_CTRL_NEG 1
+`define ALU_CTRL_LESS 2
+`define ALU_CTRL_ADD 3
+`define ALU_CTRL_SHIFT_LEFT 4
+`define ALU_CTRL_SHIFT_RIGHT 5
+`define ALU_CTRL_XOR_OR 6
+`define ALU_CTRL_OR_AND 7
+`define ALU_CTRL_SRC2 8
+`define ALU_CTRL_W 9
 `define ALU_CTRL_WIDTH 10
 
 // bru control
-`define BRU_CTRL_IS_CTRL_TSFR 0
-`define BRU_CTRL_IS_SIGNED 1
-`define BRU_CTRL_IS_BEQ 2
-`define BRU_CTRL_IS_BNE 3
-`define BRU_CTRL_IS_BLT 4
-`define BRU_CTRL_IS_BGE 5
-`define BRU_CTRL_IS_JALR 6
-`define BRU_CTRL_IS_JAL_JALR 7
+`define BRU_CTRL_TSFR 0
+`define BRU_CTRL_SIGNED 1
+`define BRU_CTRL_BEQ 2
+`define BRU_CTRL_BNE 3
+`define BRU_CTRL_BLT 4
+`define BRU_CTRL_BGE 5
+`define BRU_CTRL_JALR 6
+`define BRU_CTRL_JAL_JALR 7
 `define BRU_CTRL_WIDTH 8
 
 // lsu control
-`define LSU_CTRL_IS_LOAD 0
-`define LSU_CTRL_IS_STORE 1
-`define LSU_CTRL_IS_SIGNED 2
-`define LSU_CTRL_IS_BYTE 3
-`define LSU_CTRL_IS_HALFWORD 4
-`define LSU_CTRL_IS_WORD 5
-`define LSU_CTRL_IS_DOUBLEWORD 6
+`define LSU_CTRL_LOAD 0
+`define LSU_CTRL_STORE 1
+`define LSU_CTRL_SIGNED 2
+`define LSU_CTRL_BYTE 3
+`define LSU_CTRL_HALFWORD 4
+`define LSU_CTRL_WORD 5
+`define LSU_CTRL_DOUBLEWORD 6
 `define LSU_CTRL_WIDTH 7
 
 // perf control
-`define PERF_CTRL_IS_CYCLE 0
-`define PERF_CTRL_IS_CYCLEH 1
-`define PERF_CTRL_IS_INSTRET 2
-`define PERF_CTRL_IS_INSTRETH 3
+`define PERF_CTRL_CYCLE 0
+`define PERF_CTRL_CYCLEH 1
+`define PERF_CTRL_INSTRET 2
+`define PERF_CTRL_INSTRETH 3
 `define PERF_CTRL_WIDTH 4
 
 // mul control
-`define MUL_CTRL_IS_MUL 0
-`define MUL_CTRL_IS_SRC1_SIGNED 1
-`define MUL_CTRL_IS_SRC2_SIGNED 2
-`define MUL_CTRL_IS_HIGH 3
-`define MUL_CTRL_IS_W 4
+`define MUL_CTRL_MUL 0
+`define MUL_CTRL_SRC1_SIGNED 1
+`define MUL_CTRL_SRC2_SIGNED 2
+`define MUL_CTRL_HIGH 3
+`define MUL_CTRL_W 4
 `define MUL_CTRL_WIDTH 5
 
 // div control
-`define DIV_CTRL_IS_DIV 0
-`define DIV_CTRL_IS_SIGNED 1
-`define DIV_CTRL_IS_REM 2
-`define DIV_CTRL_IS_W 3
+`define DIV_CTRL_DIV 0
+`define DIV_CTRL_SIGNED 1
+`define DIV_CTRL_REM 2
+`define DIV_CTRL_W 3
 `define DIV_CTRL_WIDTH 4
 
 // cfu control
-`define CFU_CTRL_IS_CFU 0
+`define CFU_CTRL_CFU 0
 `define CFU_CTRL_WIDTH 11
 
 `endif  // RVCPU_H_

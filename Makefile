@@ -67,7 +67,7 @@ CFU_PG_SRCS := \
 MTKERNEL_ASM_SRCS := \
 	$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/startup.S \
 	$(MTKERNEL_DIR)/kernel/sysdepend/cpu/core/riscv/dispatch.S
-MTKERNEL_APP_SRC ?= $(MTKERNEL_DIR)/kernel/usermain/usermain_single.c
+MTKERNEL_APP_SRC ?= $(MTKERNEL_DIR)/kernel/usermain/usermain0.c
 MTKERNEL_CFLAGS := -Os -std=gnu17 $(MTKERNEL_ARCH) \
 	-ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
 	-nostdlib -mno-relax
